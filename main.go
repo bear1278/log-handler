@@ -22,7 +22,7 @@ func main() {
 
 func ParseLogLine(line string) (LogEntry, error) {
 	logEntry := LogEntry{}
-	re := regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.\w{4})\s+\[(INFO|ERROR)\]\s+(.+): (.+),\s+request_id=([a-zA-Z0-9_]+)(.+)`)
+	re := regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.\w{4})\s+\[([A-Z]+)\]\s+(.+): (.+),\s+request_id=([a-zA-Z0-9_]+)(.*)`)
 	matches := re.FindStringSubmatch(line)
 	fmt.Println(matches)
 	if len(matches) > 5 {
