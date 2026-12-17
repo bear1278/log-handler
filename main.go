@@ -34,7 +34,6 @@ func ParseLogLine(line string) (LogEntry, error) {
 		logEntry.Level = matches[2]
 		logEntry.Service = matches[3]
 		logEntry.Message = matches[4]
-		logEntry.RequestID = matches[5]
 	} else {
 		return LogEntry{}, errors.New("invalid log line")
 	}
