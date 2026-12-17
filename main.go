@@ -43,9 +43,9 @@ func ParseLogLine(line string) (LogEntry, error) {
 		logEntry.UserID = matches[1]
 	}
 	re = regexp.MustCompile(`request_id=([a-zA-Z0-9_]+)`)
-	matches = re.FindStringSubmatch(matches[6])
+	matches = re.FindStringSubmatch(line)
 	if len(matches) > 1 {
-		logEntry.UserID = matches[1]
+		logEntry.RequestID = matches[1]
 	} else {
 		return LogEntry{}, errors.New("invalid log line")
 	}
