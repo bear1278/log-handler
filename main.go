@@ -8,8 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
+)
+
+const (
+	LEVEL_WARNING = "WARN"
+	LEVEL_ERROR   = "ERROR"
 )
 
 type LogEntry struct {
@@ -33,7 +39,39 @@ func main() {
 		return
 	}
 	result := CorrelateRequests(entries)
-	fmt.Println(result)
+	problems := make([]LogEntry, 0)
+	requests := DetectFailedRequests(result)
+	for _, requestID := range requests {
+		if entry, ok := FindFirstFailure(result[requestID]); ok {
+			problems = append(problems, entry)
+		}
+	}
+	fmt.Println(problems)
+}
+
+func DetectFailedRequests(correlatedRequests map[string][]LogEntry) []string {
+	result := make([]string, 0)
+	for requestID := range correlatedRequests {
+		for _, entry := range correlatedRequests[requestID] {
+			if entry.Level == LEVEL_WARNING || entry.Level == LEVEL_ERROR {
+				result = append(result, requestID)
+				break
+			}
+		}
+	}
+	return result
+}
+
+func FindFirstFailure(requestEntries []LogEntry) (LogEntry, bool) {
+	sort.Slice(requestEntries, func(i, j int) bool {
+		return requestEntries[i].Timestamp.Before(requestEntries[j].Timestamp)
+	})
+	for _, entry := range requestEntries {
+		if entry.Level == LEVEL_WARNING || entry.Level == LEVEL_ERROR {
+			return entry, true
+		}
+	}
+	return LogEntry{}, false
 }
 
 func CorrelateRequests(entries []LogEntry) map[string][]LogEntry {
