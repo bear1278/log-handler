@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -27,7 +28,22 @@ type LogEntry struct {
 	UserID    string
 }
 
+type AnalysisResult struct {
+	TotalEntriesProcessed int                   `json:"total_entries_processed"`
+	FailedRequestsFound   int                   `json:"failed_requests_found"`
+	ProcessingTimeSeconds float64               `json:"processing_time_seconds"`
+	FailedRequests        []FailedRequestReport `json:"failed_requests"`
+}
+
+type FailedRequestReport struct {
+	RequestID      string   `json:"request_id"`
+	FailingService string   `json:"failing_service"`
+	ErrorMessage   string   `json:"error_message"`
+	Timeline       []string `json:"timeline"`
+}
+
 func main() {
+	start := time.Now()
 	files, err := ScanLogDirectory("./log")
 	if err != nil {
 		fmt.Printf("Error of finding log files: %s", err)
@@ -38,15 +54,45 @@ func main() {
 		fmt.Printf("Error of reding logs: %s", err)
 		return
 	}
-	result := CorrelateRequests(entries)
-	problems := make([]LogEntry, 0)
-	requests := DetectFailedRequests(result)
+	requestMap := CorrelateRequests(entries)
+	requests := DetectFailedRequests(requestMap)
+	requestReportList := make([]FailedRequestReport, 0)
 	for _, requestID := range requests {
-		if entry, ok := FindFirstFailure(result[requestID]); ok {
-			problems = append(problems, entry)
+		if entry, ok := FindFirstFailure(requestMap[requestID]); ok {
+			timeline := SortTimelineByTimestamp(requestMap[requestID])
+			timelineString := make([]string, len(timeline))
+			for i, v := range timeline {
+				timelineString[i] = fmt.Sprintf("%s [%s] %s: %s",
+					v.Timestamp.Format(time.RFC3339),
+					v.Level,
+					v.Service,
+					v.Message,
+				)
+			}
+			requestReport := FailedRequestReport{
+				RequestID:      requestID,
+				FailingService: entry.Service,
+				ErrorMessage:   entry.Message,
+				Timeline:       timelineString,
+			}
+			requestReportList = append(requestReportList, requestReport)
 		}
 	}
-	fmt.Println(problems)
+	end := time.Now()
+	processTime := float64(end.Sub(start)) / float64(time.Second)
+	analysisResult := AnalysisResult{
+		TotalEntriesProcessed: len(entries),
+		FailedRequestsFound:   len(requests),
+		ProcessingTimeSeconds: processTime,
+		FailedRequests:        requestReportList,
+	}
+	err = WriteJSONReport(analysisResult, "./report.json")
+	fmt.Println(err)
+}
+
+func WriteJSONReport(result AnalysisResult, filename string) error {
+	data, _ := json.MarshalIndent(result, "", "  ")
+	return os.WriteFile(filename, data, 0644)
 }
 
 func SortTimelineByTimestamp(entries []LogEntry) []LogEntry {
@@ -72,12 +118,7 @@ func DetectFailedRequests(correlatedRequests map[string][]LogEntry) []string {
 }
 
 func FindFirstFailure(requestEntries []LogEntry) (LogEntry, bool) {
-	copiedEntries := make([]LogEntry, 0)
-	copy(copiedEntries, requestEntries)
-
-	sort.Slice(copiedEntries, func(i, j int) bool {
-		return copiedEntries[i].Timestamp.Before(copiedEntries[j].Timestamp)
-	})
+	copiedEntries := SortTimelineByTimestamp(requestEntries)
 	for _, entry := range copiedEntries {
 		if entry.Level == LEVEL_WARNING || entry.Level == LEVEL_ERROR {
 			return entry, true
