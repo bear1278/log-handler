@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io/fs"
 	"os"
@@ -15,8 +16,10 @@ import (
 )
 
 const (
-	LEVEL_WARNING = "WARN"
-	LEVEL_ERROR   = "ERROR"
+	LEVEL_WARNING       = "WARN"
+	LEVEL_ERROR         = "ERROR"
+	DEFAULT_INPUT_DIR   = "./log"
+	DEFAULT_OUTPUT_FILE = "report.json"
 )
 
 type LogEntry struct {
@@ -42,9 +45,19 @@ type FailedRequestReport struct {
 	Timeline       []string `json:"timeline"`
 }
 
+type Config struct {
+	InputDir   string
+	OutputFile string
+}
+
 func main() {
+	config, err := ParseCommandLineArgs()
+	if err != nil {
+		fmt.Printf("Error: %s", err)
+		return
+	}
 	start := time.Now()
-	files, err := ScanLogDirectory("./log")
+	files, err := ScanLogDirectory(config.InputDir)
 	if err != nil {
 		fmt.Printf("Error of finding log files: %s", err)
 		return
@@ -86,8 +99,22 @@ func main() {
 		ProcessingTimeSeconds: processTime,
 		FailedRequests:        requestReportList,
 	}
-	err = WriteJSONReport(analysisResult, "./report.json")
+	err = WriteJSONReport(analysisResult, config.OutputFile)
 	fmt.Println(err)
+}
+
+func ParseCommandLineArgs() (Config, error) {
+	inputDir := flag.String("input-dir", DEFAULT_INPUT_DIR, "Directory containing .log files")
+	outputFile := flag.String("output-file", DEFAULT_OUTPUT_FILE, "JSON output file path")
+	flag.Parse()
+	_, err := os.Stat(*inputDir)
+	if err != nil {
+		return Config{}, err
+	}
+	return Config{
+		InputDir:   *inputDir,
+		OutputFile: *outputFile,
+	}, err
 }
 
 func WriteJSONReport(result AnalysisResult, filename string) error {
