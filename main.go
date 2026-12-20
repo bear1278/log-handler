@@ -50,7 +50,7 @@ func main() {
 }
 
 func SortTimelineByTimestamp(entries []LogEntry) []LogEntry {
-	copiedEntries := make([]LogEntry, 0)
+	copiedEntries := make([]LogEntry, len(entries))
 	copy(copiedEntries, entries)
 	sort.Slice(copiedEntries, func(i, j int) bool {
 		return copiedEntries[i].Timestamp.Before(copiedEntries[j].Timestamp)
@@ -59,7 +59,7 @@ func SortTimelineByTimestamp(entries []LogEntry) []LogEntry {
 }
 
 func DetectFailedRequests(correlatedRequests map[string][]LogEntry) []string {
-	result := make([]string, 0)
+	result := make([]string, len(correlatedRequests))
 	for requestID := range correlatedRequests {
 		for _, entry := range correlatedRequests[requestID] {
 			if entry.Level == LEVEL_WARNING || entry.Level == LEVEL_ERROR {
