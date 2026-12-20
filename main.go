@@ -37,10 +37,12 @@ func ReadLogFile(filepath string) ([]LogEntry, error) {
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan() {
 		line := scanner.Text()
-		entry, _ := ParseLogLine(line)
-		entries = append(entries, entry)
+		entry, err := ParseLogLine(line)
+		if err == nil {
+			entries = append(entries, entry)
+		}
 	}
-	if err := scanner.Err(); err != nil {
+	if err = scanner.Err(); err != nil {
 		return nil, err
 	}
 	return entries, nil
