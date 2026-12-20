@@ -32,7 +32,22 @@ func main() {
 		fmt.Printf("Error of reding logs: %s", err)
 		return
 	}
-	fmt.Println(entries)
+	result := CorrelateRequests(entries)
+	fmt.Println(result)
+}
+
+func CorrelateRequests(entries []LogEntry) map[string][]LogEntry {
+	result := make(map[string][]LogEntry)
+	for _, entry := range entries {
+		if entry.RequestID == "" {
+			continue
+		}
+		if _, ok := result[entry.RequestID]; !ok {
+			result[entry.RequestID] = make([]LogEntry, 0)
+		}
+		result[entry.RequestID] = append(result[entry.RequestID], entry)
+	}
+	return result
 }
 
 func ScanLogDirectory(dirPath string) ([]string, error) {
