@@ -49,6 +49,15 @@ func main() {
 	fmt.Println(problems)
 }
 
+func SortTimelineByTimestamp(entries []LogEntry) []LogEntry {
+	copiedEntries := make([]LogEntry, 0)
+	copy(copiedEntries, entries)
+	sort.Slice(copiedEntries, func(i, j int) bool {
+		return copiedEntries[i].Timestamp.Before(copiedEntries[j].Timestamp)
+	})
+	return copiedEntries
+}
+
 func DetectFailedRequests(correlatedRequests map[string][]LogEntry) []string {
 	result := make([]string, 0)
 	for requestID := range correlatedRequests {
@@ -63,10 +72,13 @@ func DetectFailedRequests(correlatedRequests map[string][]LogEntry) []string {
 }
 
 func FindFirstFailure(requestEntries []LogEntry) (LogEntry, bool) {
-	sort.Slice(requestEntries, func(i, j int) bool {
-		return requestEntries[i].Timestamp.Before(requestEntries[j].Timestamp)
+	copiedEntries := make([]LogEntry, 0)
+	copy(copiedEntries, requestEntries)
+
+	sort.Slice(copiedEntries, func(i, j int) bool {
+		return copiedEntries[i].Timestamp.Before(copiedEntries[j].Timestamp)
 	})
-	for _, entry := range requestEntries {
+	for _, entry := range copiedEntries {
 		if entry.Level == LEVEL_WARNING || entry.Level == LEVEL_ERROR {
 			return entry, true
 		}
