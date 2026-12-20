@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"time"
 )
@@ -17,14 +19,37 @@ type LogEntry struct {
 }
 
 func main() {
-	fmt.Println(ParseLogLine("2023-12-25T14:30:15.123Z [INFO] user-service: User authenticated, request_id=req_abc123, user_id=12345"))
+	entries, err := ReadLogFile("./test.log")
+	if err != nil {
+		fmt.Printf("Error of reding log: %s", err)
+		return
+	}
+	fmt.Println(entries)
+}
+
+func ReadLogFile(filepath string) ([]LogEntry, error) {
+	file, err := os.Open(filepath)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	entries := make([]LogEntry, 0)
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		line := scanner.Text()
+		entry, _ := ParseLogLine(line)
+		entries = append(entries, entry)
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	return entries, nil
 }
 
 func ParseLogLine(line string) (LogEntry, error) {
 	logEntry := LogEntry{}
 	re := regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.\w{4})\s+\[([A-Z]+)\]\s+(.+): ([A-Za-z0-9\s]+)`)
 	matches := re.FindStringSubmatch(line)
-	fmt.Println(matches)
 	if len(matches) > 3 {
 		timestamp, err := time.Parse(time.RFC3339, matches[1])
 		if err != nil {
