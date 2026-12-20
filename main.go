@@ -4,8 +4,11 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -19,12 +22,44 @@ type LogEntry struct {
 }
 
 func main() {
-	entries, err := ReadLogFile("./test.log")
+	files, err := ScanLogDirectory("./log")
 	if err != nil {
-		fmt.Printf("Error of reding log: %s", err)
+		fmt.Printf("Error of finding log files: %s", err)
+		return
+	}
+	entries, err := ProcessMultipleFiles(files)
+	if err != nil {
+		fmt.Printf("Error of reding logs: %s", err)
 		return
 	}
 	fmt.Println(entries)
+}
+
+func ScanLogDirectory(dirPath string) ([]string, error) {
+	var logFiles []string
+
+	err := filepath.WalkDir(dirPath, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && strings.HasSuffix(path, ".log") {
+			logFiles = append(logFiles, path)
+		}
+		return nil
+	})
+
+	return logFiles, err
+}
+
+func ProcessMultipleFiles(filePaths []string) ([]LogEntry, error) {
+	result := make([]LogEntry, 0)
+	for _, filePath := range filePaths {
+		entries, err := ReadLogFile(filePath)
+		if err == nil {
+			result = append(result, entries...)
+		}
+	}
+	return result, nil
 }
 
 func ReadLogFile(filepath string) ([]LogEntry, error) {
