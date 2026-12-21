@@ -59,7 +59,7 @@ func CorrelateRequests(entries []parser.LogEntry) map[string][]parser.LogEntry {
 }
 
 func DetectFailedRequests(correlatedRequests map[string][]parser.LogEntry) []string {
-	result := make([]string, len(correlatedRequests))
+	result := make([]string, 0)
 	for requestID := range correlatedRequests {
 		for _, entry := range correlatedRequests[requestID] {
 			if entry.Level == LEVEL_WARNING || entry.Level == LEVEL_ERROR {
