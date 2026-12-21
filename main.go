@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"github.com/bear1278/log-handler/internal/cli"
 	"github.com/bear1278/log-handler/internal/processor"
 	"github.com/bear1278/log-handler/internal/reporter"
 	"github.com/bear1278/log-handler/internal/scanner"
+	"os"
+	"os/signal"
 	"time"
 )
 
@@ -15,13 +18,23 @@ func main() {
 		fmt.Printf("Error: %s", err)
 		return
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, os.Interrupt)
+
+	go func() {
+		<-sigChan
+		fmt.Println("Получен сигнал прерывания...")
+		cancel()
+	}()
 	start := time.Now()
 	files, err := scanner.ScanLogDirectory(config.InputDir)
 	if err != nil {
 		fmt.Printf("Error of finding log files: %s", err)
 		return
 	}
-	entries, err := processor.ProcessFilesConcurrently(files, 6)
+	entries, err := processor.ProcessFilesConcurrently(ctx, files, 6)
 	//entries, err := processor.ProcessMultipleFiles(files)
 	if err != nil {
 		fmt.Printf("Error of reding logs: %s", err)

@@ -2,6 +2,7 @@ package processor
 
 import (
 	"bufio"
+	"context"
 	"github.com/bear1278/log-handler/internal/parser"
 	"os"
 	"sort"
@@ -91,7 +92,7 @@ func SortTimelineByTimestamp(entries []parser.LogEntry) []parser.LogEntry {
 	return copiedEntries
 }
 
-func ProcessFilesConcurrently(filePaths []string, numWorkers int) ([]parser.LogEntry, error) {
+func ProcessFilesConcurrently(ctx context.Context, filePaths []string, numWorkers int) ([]parser.LogEntry, error) {
 	jobs := make(chan string, 100)
 	results := make(chan []parser.LogEntry, 100)
 	var wg sync.WaitGroup
@@ -99,13 +100,17 @@ func ProcessFilesConcurrently(filePaths []string, numWorkers int) ([]parser.LogE
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			fileWorker(jobs, results)
+			fileWorker(ctx, jobs, results)
 		}()
 	}
 	go func() {
 		defer close(jobs)
 		for _, filePath := range filePaths {
-			jobs <- filePath
+			select {
+			case jobs <- filePath:
+			case <-ctx.Done():
+				return
+			}
 		}
 	}()
 	go func() {
@@ -116,12 +121,22 @@ func ProcessFilesConcurrently(filePaths []string, numWorkers int) ([]parser.LogE
 	for result := range results {
 		entries = append(entries, result...)
 	}
+	if err := ctx.Err(); err != nil {
+		return entries, err
+	}
 	return entries, nil
 }
 
-func fileWorker(jobs <-chan string, results chan<- []parser.LogEntry) {
+func fileWorker(ctx context.Context, jobs <-chan string, results chan<- []parser.LogEntry) {
 	for path := range jobs {
-		entries, _ := ReadLogFile(path)
-		results <- entries
+		entries, err := ReadLogFile(path)
+		if err != nil {
+			continue
+		}
+		select {
+		case results <- entries:
+		case <-ctx.Done():
+			return
+		}
 	}
 }
