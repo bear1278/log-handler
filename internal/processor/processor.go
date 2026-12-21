@@ -134,9 +134,9 @@ func fileWorker(ctx context.Context, jobs <-chan string, results chan<- []parser
 			continue
 		}
 		select {
-		case results <- entries:
 		case <-ctx.Done():
 			return
+		case results <- entries:
 		}
 	}
 }
