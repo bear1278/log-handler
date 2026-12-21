@@ -21,7 +21,8 @@ func main() {
 		fmt.Printf("Error of finding log files: %s", err)
 		return
 	}
-	entries, err := processor.ProcessMultipleFiles(files)
+	entries, err := processor.ProcessFilesConcurrently(files, 6)
+	//entries, err := processor.ProcessMultipleFiles(files)
 	if err != nil {
 		fmt.Printf("Error of reding logs: %s", err)
 		return

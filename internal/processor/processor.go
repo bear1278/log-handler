@@ -5,6 +5,7 @@ import (
 	"github.com/bear1278/log-handler/internal/parser"
 	"os"
 	"sort"
+	"sync"
 )
 
 const (
@@ -88,4 +89,39 @@ func SortTimelineByTimestamp(entries []parser.LogEntry) []parser.LogEntry {
 		return copiedEntries[i].Timestamp.Before(copiedEntries[j].Timestamp)
 	})
 	return copiedEntries
+}
+
+func ProcessFilesConcurrently(filePaths []string, numWorkers int) ([]parser.LogEntry, error) {
+	jobs := make(chan string, 100)
+	results := make(chan []parser.LogEntry, 100)
+	var wg sync.WaitGroup
+	for w := 0; w < numWorkers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			fileWorker(jobs, results)
+		}()
+	}
+	go func() {
+		defer close(jobs)
+		for _, filePath := range filePaths {
+			jobs <- filePath
+		}
+	}()
+	go func() {
+		wg.Wait()
+		close(results)
+	}()
+	entries := make([]parser.LogEntry, 0)
+	for result := range results {
+		entries = append(entries, result...)
+	}
+	return entries, nil
+}
+
+func fileWorker(jobs <-chan string, results chan<- []parser.LogEntry) {
+	for path := range jobs {
+		entries, _ := ReadLogFile(path)
+		results <- entries
+	}
 }
