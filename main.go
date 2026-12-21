@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/bear1278/log-handler/internal/cli"
 	"github.com/bear1278/log-handler/internal/processor"
@@ -9,68 +10,54 @@ import (
 	"github.com/bear1278/log-handler/internal/scanner"
 	"os"
 	"os/signal"
+	"runtime"
+	"syscall"
 	"time"
 )
 
 func main() {
 	config, err := cli.ParseCommandLineArgs()
 	if err != nil {
-		fmt.Printf("Error: %s", err)
-		return
+		fmt.Fprintf(os.Stderr, "Error: %s\n", err)
+		os.Exit(1)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 
 	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, os.Interrupt)
-
+	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
+	defer cancel()
 	go func() {
 		<-sigChan
-		fmt.Println("Получен сигнал прерывания...")
 		cancel()
 	}()
+	defer signal.Stop(sigChan)
 	start := time.Now()
 	files, err := scanner.ScanLogDirectory(config.InputDir)
 	if err != nil {
-		fmt.Printf("Error of finding log files: %s", err)
-		return
+		fmt.Fprintf(os.Stderr, "Error of finding log files: %s\n", err)
+		os.Exit(1)
 	}
-	entries, err := processor.ProcessFilesConcurrently(ctx, files, 6)
-	//entries, err := processor.ProcessMultipleFiles(files)
-	if err != nil {
-		fmt.Printf("Error of reding logs: %s", err)
+	entries, err := processor.ProcessFilesConcurrently(ctx, files, runtime.NumCPU())
+	canceled := errors.Is(err, context.Canceled)
+	if err != nil && !canceled {
+		var joined interface{ Unwrap() []error }
+		if errors.As(err, &joined) {
+			for _, fe := range joined.Unwrap() {
+				fmt.Fprintf(os.Stderr, "Warning: skipping file: %v\n", fe)
+			}
+		} else {
+			fmt.Fprintf(os.Stderr, "Warning: %v\n", err)
+		}
+	}
+	if canceled {
+		fmt.Fprintln(os.Stderr, "Interrupted: report is incomplete")
 	}
 	requestMap := processor.CorrelateRequests(entries)
 	requests := processor.DetectFailedRequests(requestMap)
-	requestReportList := make([]reporter.FailedRequestReport, 0)
-	for _, requestID := range requests {
-		if entry, ok := processor.FindFirstFailure(requestMap[requestID]); ok {
-			timeline := processor.SortTimelineByTimestamp(requestMap[requestID])
-			timelineString := make([]string, len(timeline))
-			for i, v := range timeline {
-				timelineString[i] = fmt.Sprintf("%s [%s] %s: %s",
-					v.Timestamp.Format(time.RFC3339),
-					v.Level,
-					v.Service,
-					v.Message,
-				)
-			}
-			requestReport := reporter.FailedRequestReport{
-				RequestID:      requestID,
-				FailingService: entry.Service,
-				ErrorMessage:   entry.Message,
-				Timeline:       timelineString,
-			}
-			requestReportList = append(requestReportList, requestReport)
-		}
-	}
-	end := time.Now()
-	processTime := float64(end.Sub(start)) / float64(time.Second)
-	analysisResult := reporter.AnalysisResult{
-		TotalEntriesProcessed: len(entries),
-		FailedRequestsFound:   len(requests),
-		ProcessingTimeSeconds: processTime,
-		FailedRequests:        requestReportList,
-	}
+	analysisResult := reporter.BuildReport(requests, requestMap, start, len(entries))
 	err = reporter.WriteJSONReport(analysisResult, config.OutputFile)
-	fmt.Println(err)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %s\n", err)
+		os.Exit(1)
+	}
 }

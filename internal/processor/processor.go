@@ -3,6 +3,7 @@ package processor
 import (
 	"bufio"
 	"context"
+	"errors"
 	"github.com/bear1278/log-handler/internal/parser"
 	"os"
 	"sort"
@@ -10,9 +11,17 @@ import (
 )
 
 const (
-	LEVEL_WARNING = "WARN"
-	LEVEL_ERROR   = "ERROR"
+	LevelWarning = "WARN"
+	LevelError   = "ERROR"
 )
+
+type fileError struct {
+	path string
+	err  error
+}
+
+func (fe fileError) Error() string { return fe.path + ": " + fe.err.Error() }
+func (fe fileError) Unwrap() error { return fe.err }
 
 func ReadLogFile(filepath string) ([]parser.LogEntry, error) {
 	file, err := os.Open(filepath)
@@ -22,6 +31,7 @@ func ReadLogFile(filepath string) ([]parser.LogEntry, error) {
 	defer file.Close()
 	entries := make([]parser.LogEntry, 0)
 	scan := bufio.NewScanner(file)
+	scan.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for scan.Scan() {
 		line := scan.Text()
 		entry, err := parser.ParseLogLine(line)
@@ -33,17 +43,6 @@ func ReadLogFile(filepath string) ([]parser.LogEntry, error) {
 		return nil, err
 	}
 	return entries, nil
-}
-
-func ProcessMultipleFiles(filePaths []string) ([]parser.LogEntry, error) {
-	result := make([]parser.LogEntry, 0)
-	for _, filePath := range filePaths {
-		entries, err := ReadLogFile(filePath)
-		if err == nil {
-			result = append(result, entries...)
-		}
-	}
-	return result, nil
 }
 
 func CorrelateRequests(entries []parser.LogEntry) map[string][]parser.LogEntry {
@@ -64,7 +63,7 @@ func DetectFailedRequests(correlatedRequests map[string][]parser.LogEntry) []str
 	result := make([]string, 0)
 	for requestID := range correlatedRequests {
 		for _, entry := range correlatedRequests[requestID] {
-			if entry.Level == LEVEL_WARNING || entry.Level == LEVEL_ERROR {
+			if entry.Level == LevelWarning || entry.Level == LevelError {
 				result = append(result, requestID)
 				break
 			}
@@ -76,7 +75,7 @@ func DetectFailedRequests(correlatedRequests map[string][]parser.LogEntry) []str
 func FindFirstFailure(requestEntries []parser.LogEntry) (parser.LogEntry, bool) {
 	copiedEntries := SortTimelineByTimestamp(requestEntries)
 	for _, entry := range copiedEntries {
-		if entry.Level == LEVEL_WARNING || entry.Level == LEVEL_ERROR {
+		if entry.Level == LevelWarning || entry.Level == LevelError {
 			return entry, true
 		}
 	}
@@ -86,7 +85,7 @@ func FindFirstFailure(requestEntries []parser.LogEntry) (parser.LogEntry, bool) 
 func SortTimelineByTimestamp(entries []parser.LogEntry) []parser.LogEntry {
 	copiedEntries := make([]parser.LogEntry, len(entries))
 	copy(copiedEntries, entries)
-	sort.Slice(copiedEntries, func(i, j int) bool {
+	sort.SliceStable(copiedEntries, func(i, j int) bool {
 		return copiedEntries[i].Timestamp.Before(copiedEntries[j].Timestamp)
 	})
 	return copiedEntries
@@ -95,12 +94,13 @@ func SortTimelineByTimestamp(entries []parser.LogEntry) []parser.LogEntry {
 func ProcessFilesConcurrently(ctx context.Context, filePaths []string, numWorkers int) ([]parser.LogEntry, error) {
 	jobs := make(chan string, 100)
 	results := make(chan []parser.LogEntry, 100)
+	errs := make(chan fileError, len(filePaths))
 	var wg sync.WaitGroup
 	for w := 0; w < numWorkers; w++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			fileWorker(ctx, jobs, results)
+			fileWorker(ctx, jobs, results, errs)
 		}()
 	}
 	go func() {
@@ -116,21 +116,31 @@ func ProcessFilesConcurrently(ctx context.Context, filePaths []string, numWorker
 	go func() {
 		wg.Wait()
 		close(results)
+		close(errs)
 	}()
 	entries := make([]parser.LogEntry, 0)
 	for result := range results {
 		entries = append(entries, result...)
 	}
+	fileErrs := make([]error, 0)
+	for fe := range errs {
+		fileErrs = append(fileErrs, fe)
+	}
 	if err := ctx.Err(); err != nil {
 		return entries, err
 	}
-	return entries, nil
+	return entries, errors.Join(fileErrs...)
 }
 
-func fileWorker(ctx context.Context, jobs <-chan string, results chan<- []parser.LogEntry) {
+func fileWorker(ctx context.Context,
+	jobs <-chan string,
+	results chan<- []parser.LogEntry,
+	errs chan<- fileError,
+) {
 	for path := range jobs {
 		entries, err := ReadLogFile(path)
 		if err != nil {
+			errs <- fileError{path, err}
 			continue
 		}
 		select {

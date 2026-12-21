@@ -2,12 +2,13 @@ package cli
 
 import (
 	"flag"
+	"fmt"
 	"os"
 )
 
 const (
-	DEFAULT_INPUT_DIR   = "./log"
-	DEFAULT_OUTPUT_FILE = "report.json"
+	DefaultInputDir   = "./log"
+	DefaultOutputFile = "report.json"
 )
 
 type Config struct {
@@ -16,12 +17,15 @@ type Config struct {
 }
 
 func ParseCommandLineArgs() (Config, error) {
-	inputDir := flag.String("input-dir", DEFAULT_INPUT_DIR, "Directory containing .log files")
-	outputFile := flag.String("output-file", DEFAULT_OUTPUT_FILE, "JSON output file path")
+	inputDir := flag.String("input-dir", DefaultInputDir, "Directory containing .log files")
+	outputFile := flag.String("output-file", DefaultOutputFile, "JSON output file path")
 	flag.Parse()
-	_, err := os.Stat(*inputDir)
+	info, err := os.Stat(*inputDir)
 	if err != nil {
 		return Config{}, err
+	}
+	if !info.IsDir() {
+		return Config{}, fmt.Errorf("%s is not a directory", *inputDir)
 	}
 	return Config{
 		InputDir:   *inputDir,
