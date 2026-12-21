@@ -38,7 +38,6 @@ func main() {
 	//entries, err := processor.ProcessMultipleFiles(files)
 	if err != nil {
 		fmt.Printf("Error of reding logs: %s", err)
-		return
 	}
 	requestMap := processor.CorrelateRequests(entries)
 	requests := processor.DetectFailedRequests(requestMap)
