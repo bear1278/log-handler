@@ -7,3 +7,4 @@ report.json
 *.exe
 log-handler
 log-processor
+logs/
