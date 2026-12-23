@@ -2,4 +2,8 @@
 
 *.log
 log
-*.json
+results.json
+report.json
+*.exe
+log-handler
+log-processor
